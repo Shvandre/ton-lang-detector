@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { Cell } from "@ton/core";
 import { Database } from "bun:sqlite";
 import { detectLangFromBoc } from "../index";
 
@@ -54,6 +55,18 @@ for (const row of rows) {
     }
 
     const buffer = fetched.buffer;
+    const actualHash = codeHash(buffer);
+    if (actualHash !== row.code_hash_hex) {
+        results.push({
+            ...row,
+            detected: "unknown",
+            ok: false,
+            skipped: `code hash mismatch: expected ${row.code_hash_hex}, got ${actualHash}`,
+        });
+        await sleep(delayMs);
+        continue;
+    }
+
     if (!fetched.cached) {
         await writeFile(bocPath, buffer);
         await sleep(delayMs);
@@ -102,6 +115,15 @@ function readOption(name: string): string | undefined {
         return undefined;
     }
     return process.argv[index + 1];
+}
+
+function codeHash(buffer: Buffer): string {
+    try {
+        const [root] = Cell.fromBoc(buffer);
+        return root?.hash().toString("hex") ?? "empty BOC";
+    } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+    }
 }
 
 async function fetchCode(address: string): Promise<{ ok: true; buffer: Buffer; cached: false } | { ok: false; error: string }> {
